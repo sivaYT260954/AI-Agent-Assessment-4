@@ -1,0 +1,237 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Business Operations Agent</title>
+<style>
+body {
+    font-family: Arial, sans-serif;
+    background: #f3f4f6;
+    margin: 0;
+    padding: 30px;
+    color: #222;
+}
+.container {
+    max-width: 900px;
+    margin: auto;
+}
+.card {
+    background: white;
+    padding: 22px;
+    margin-bottom: 20px;
+    border-radius: 10px;
+    box-shadow: 0 2px 8px #ddd;
+}
+h1 { color: #243b70; }
+input {
+    width: 75%;
+    padding: 12px;
+    border: 1px solid #ccc;
+    border-radius: 5px;
+}
+button {
+    padding: 11px 18px;
+    border: none;
+    border-radius: 5px;
+    cursor: pointer;
+    margin: 5px;
+}
+.run { background: #243b70; color: white; }
+.approve { background: #198754; color: white; }
+.reject { background: #dc3545; color: white; }
+.step {
+    padding: 12px;
+    border-bottom: 1px solid #ddd;
+}
+.pending {
+    border: 1px solid orange;
+    padding: 15px;
+    margin-top: 10px;
+    border-radius: 6px;
+}
+pre {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+</style>
+</head>
+<body>
+
+<div class="container">
+<h1>Business Operations Agent</h1>
+<p>Sales | Knowledge Base | Email Approval | Audit Trail</p>
+
+<div class="card">
+<h2>Agent Goal</h2>
+<input id="goal" placeholder="Example: What were March sales?">
+<button class="run" onclick="runAgent()">Run Agent</button>
+<p id="message"></p>
+</div>
+
+<div class="card">
+<h2>Live Agent Steps</h2>
+<div id="steps">No steps yet.</div>
+</div>
+
+<div class="card">
+<h2>Pending Approvals</h2>
+<div id="pending">No pending actions.</div>
+</div>
+
+<div class="card">
+<h2>Audit Trail</h2>
+<input id="runId" placeholder="Enter Run ID">
+<button class="run" onclick="loadAudit()">View Audit</button>
+<pre id="audit"></pre>
+</div>
+</div>
+
+<script>
+    
+const API = "";
+
+async function runAgent() {
+    const goal = document.getElementById("goal").value;
+    if (!goal.trim()) {
+        alert("Enter a goal");
+        return;
+    }
+
+    document.getElementById("message").innerText = "Agent running...";
+    document.getElementById("steps").innerHTML = "Processing...";
+
+    try {
+        const response = await fetch(API + "/run", {
+            method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({
+                user_id: "demo_user",
+                goal: goal,
+                simulate_loop: false
+            })
+        });
+
+        const data = await response.json();
+
+        if (!response.ok) {
+            throw new Error(data.detail || "Request failed");
+        }
+
+        document.getElementById("message").innerText =
+            JSON.stringify(data.result || data);
+
+        document.getElementById("runId").value = data.run_id;
+
+        await loadAudit();
+        await loadPending();
+
+    } catch (error) {
+        document.getElementById("message").innerText = error.message;
+    }
+}
+
+async function loadPending() {
+    try {
+        const response = await fetch(API + "/pending-actions");
+        const actions = await response.json();
+        const area = document.getElementById("pending");
+
+        area.innerHTML = "";
+
+        if (!actions.length) {
+            area.innerText = "No pending actions.";
+            return;
+        }
+
+        actions.forEach(action => {
+            const div = document.createElement("div");
+            div.className = "pending";
+
+            const info = document.createElement("p");
+            info.textContent = "Action ID: " + action.id +
+                " | Tool: " + action.tool;
+
+            const approve = document.createElement("button");
+            approve.className = "approve";
+            approve.textContent = "Approve";
+            approve.onclick = () => resolveAction(action.id, "approve");
+
+            const reject = document.createElement("button");
+            reject.className = "reject";
+            reject.textContent = "Reject";
+            reject.onclick = () => resolveAction(action.id, "reject");
+
+            div.append(info, approve, reject);
+            area.appendChild(div);
+        });
+    } catch (error) {
+        document.getElementById("pending").innerText = error.message;
+    }
+}
+
+async function resolveAction(id, decision) {
+    try {
+        const response = await fetch(
+            API + "/pending-actions/" + id + "/" + decision,
+            {method: "POST"}
+        );
+
+        const data = await response.json();
+
+        if (!response.ok) {
+            throw new Error(data.detail || "Action failed");
+        }
+
+        document.getElementById("message").innerText =
+            JSON.stringify(data);
+
+        await loadPending();
+    } catch (error) {
+        document.getElementById("message").innerText = error.message;
+    }
+}
+
+async function loadAudit() {
+    const id = document.getElementById("runId").value.trim();
+    if (!id) return;
+
+    try {
+        const response = await fetch(API + "/runs/" + id);
+        const data = await response.json();
+
+        if (!response.ok) {
+            throw new Error(data.detail || "Audit request failed");
+        }
+
+        document.getElementById("audit").innerText =
+            JSON.stringify(data, null, 2);
+
+        const steps = document.getElementById("steps");
+        steps.innerHTML = "";
+
+        if (!data.length) {
+            steps.innerText = "No steps found.";
+            return;
+        }
+
+        data.forEach(item => {
+            const div = document.createElement("div");
+            div.className = "step";
+            div.textContent = "Step " + item.step +
+                " | " + item.action +
+                " | " + item.status +
+                " | Tokens: " + item.tokens;
+            steps.appendChild(div);
+        });
+    } catch (error) {
+        document.getElementById("audit").innerText = error.message;
+    }
+}
+
+loadPending();
+</script>
+
+</body>
+</html>
